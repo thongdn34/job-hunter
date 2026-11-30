@@ -298,7 +298,7 @@ export async function createPackageShell(input: CreatePackageInput): Promise<Pac
     try {
       return await withTransaction(async (tx) => {
         const candidates = await tx.company.findMany({
-          where: { code: { startsWith: codeBase } },
+          where: { code: { gte: codeBase, lt: `${codeBase}\uffff` } },
           select: { id: true, code: true, name: true },
         });
         const resolution = resolveCompany(codeBase, companyName, candidates);
@@ -324,7 +324,9 @@ export async function createPackageShell(input: CreatePackageInput): Promise<Pac
         });
 
         const taken = await tx.interviewPackage.findMany({
-          where: { slug: { startsWith: slugBase } },
+          // A range instead of `startsWith`: Prisma emits LIKE, and D1 rejects LIKE patterns over 50 bytes
+          // ("LIKE or GLOB pattern too complex") while slug bases run up to 80 characters.
+          where: { slug: { gte: slugBase, lt: `${slugBase}\uffff` } },
           select: { slug: true },
         });
         // Never shadow a built-in sample slug, even when the sample is not seeded.

@@ -303,6 +303,20 @@ describe.skipIf(Boolean(process.env.SKIP_DB_TESTS))("package + progress reposito
     expect(meta.companyCode).not.toMatch(/_$/);
     expect(meta.jobTitle.length).toBeLessThanOrEqual(160);
     expect(meta.jobTitle.startsWith("Senior Frontend Developer")).toBe(true);
+
+    // The slug and code prefix lookups run on D1, which rejects LIKE patterns over 50 bytes: a second
+    // package with the same long names must still get its own slug and reuse the company.
+    expect(meta.slug.length).toBeGreaterThan(50);
+    const again = await repo.createPackageShell({
+      companyName,
+      companyCode: companyName,
+      jobTitle: "",
+      jd: { ...fixtureJd, jobTitle: longTitle },
+    });
+    expect(again.slug).not.toBe(meta.slug);
+    expect(again.slug.startsWith(meta.slug.slice(0, 40))).toBe(true);
+    expect(again.companyCode).toBe(meta.companyCode);
+    await repo.deletePackage(again.slug);
     await repo.deletePackage(meta.slug);
   });
 });
