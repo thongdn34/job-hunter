@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateText, Output } from "ai";
-import { aiGatewaySettings, DEFAULT_MODELS, getAiStatus, getProviderForGeneration, resolveAiConfig } from "./provider";
+import {
+  aiGatewaySettings,
+  DEFAULT_ANTHROPIC_LIGHT_MODEL,
+  DEFAULT_MODELS,
+  getAiStatus,
+  getProviderForGeneration,
+  resolveAiConfig,
+} from "./provider";
 import { renderTaskSpec } from "./prompts/task-spec";
 import { SectionGenerationSchemas } from "./schemas";
 
@@ -60,6 +67,13 @@ describe("provider models", () => {
     expect(anthropic?.createModel()).toMatchObject({ modelId: DEFAULT_MODELS.anthropic });
     // Strict native structured output rejects the larger section schemas ("compiled grammar is too large").
     expect(anthropic?.providerOptions).toEqual({ anthropic: { structuredOutputMode: "jsonTool" } });
+    // A faster model handles the light sections; it can be overridden or switched off.
+    expect(anthropic?.light?.modelId).toBe(DEFAULT_ANTHROPIC_LIGHT_MODEL);
+    expect(anthropic?.light?.createModel()).toMatchObject({ modelId: DEFAULT_ANTHROPIC_LIGHT_MODEL });
+    const custom = getProviderForGeneration({ env: { ANTHROPIC_API_KEY: "k", AI_LIGHT_MODEL: "claude-custom" } });
+    expect(custom?.light?.modelId).toBe("claude-custom");
+    expect(getProviderForGeneration({ env: { ANTHROPIC_API_KEY: "k", AI_LIGHT_MODEL: "off" } })?.light).toBeUndefined();
+    expect(openai?.light).toBeUndefined();
     expect(
       getProviderForGeneration({
         env: { OPENAI_COMPATIBLE_BASE_URL: "http://localhost:1/v1", AI_MODEL: "llama" },

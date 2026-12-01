@@ -119,7 +119,7 @@ interactive transactions, cancellation happens between model calls) are in
    | Provider          | Settings                                                                                  |
    | ----------------- | ----------------------------------------------------------------------------------------- |
    | OpenAI            | `AI_PROVIDER=openai`, `OPENAI_API_KEY=...` (default model `gpt-5-mini`)                   |
-   | Anthropic         | `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...` (default model `claude-sonnet-5-5`)      |
+   | Anthropic         | `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...` (default model `claude-sonnet-5`)        |
    | OpenAI-compatible | `AI_PROVIDER=openai-compatible`, `OPENAI_COMPATIBLE_BASE_URL=...`, optional `..._API_KEY` |
    | Offline mock      | `AI_PROVIDER=mock` (deterministic `[MOCK]` content, no network; for tests and demos)      |
 

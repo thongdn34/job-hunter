@@ -10,7 +10,7 @@ protect against prompt injection.
 | File           | Exports                                                                                                                           | Purpose                                                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `version.ts`   | `PROMPT_VERSION` (`"run10-prompts@1.0.0"`)                                                                                        | Global prompt version. It is part of every section's input hash.                                                              |
-| `system.ts`    | `SYSTEM_PROMPT`                                                                                                                   | Shared system instructions (passed as `instructions` to `generateText`): output format, truthfulness, untrusted input, style. |
+| `system.ts`    | `SYSTEM_PROMPT`                                                                                                                   | Shared system instructions (passed as `instructions` to the model call): output format, truthfulness, untrusted input, style. |
 | `sections.ts`  | `SECTION_PROMPT_TEMPLATES`, `buildSectionPrompt`, `sectionHeader`, `renderExpectations`                                           | One template per section, `{ key, version, goal, expectations[] }`. The expectations mirror `REQUIREMENTS.md` §5.             |
 | `questions.ts` | `TOPIC_PLAN_TEMPLATE`, `QUESTION_BATCH_TEMPLATE`, `buildTopicPlanPrompt`, `buildQuestionBatchPrompt`, `buildSingleQuestionPrompt` | The Section 7 steps: topic plan, then per-topic batches, plus single-question regeneration.                                   |
 | `profile.ts`   | `serializeCandidateProfile`, `profileForGeneration`, `excludedCompanies`                                                          | Turns the profile into prompt text. Excluded experiences are removed, and CV text is fenced.                                  |
@@ -25,7 +25,7 @@ Related code outside the folder:
 - `src/server/ai/schemas.ts` holds `GENERATION_COUNTS` and the generation-time Zod schemas: the domain
   schemas plus `minItems`/`maxItems`, `TopicPlanSchema`, `questionBatchSchema(count)` and
   `SingleQuestionSchema`.
-- `src/server/generation/structured.ts` performs the call (`generateText` + `Output.object`), the backoff
+- `src/server/generation/structured.ts` performs the call (`streamText` + `Output.object`), the backoff
   and the repair turn.
 - `src/server/mock/ai-evaluator.ts` holds the mock-interview grading prompt (`INSTRUCTIONS` and
   `buildEvaluationPrompt`). It is separate from the generation templates.

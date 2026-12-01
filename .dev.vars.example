@@ -12,6 +12,8 @@ CF_ACCESS_AUD=
 # AI provider (same variables as .env). `mock` runs the whole flow offline.
 AI_PROVIDER=mock
 AI_MODEL=
+# Anthropic only: faster model for the light sections (empty = claude-haiku-5-5, "off" = use AI_MODEL everywhere)
+AI_LIGHT_MODEL=
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
 OPENAI_COMPATIBLE_BASE_URL=

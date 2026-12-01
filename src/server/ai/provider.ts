@@ -12,6 +12,7 @@ import { createMockLanguageModel, mockOptionsFromEnv, type MockGenerationContext
  * Selection (server-side env only — keys never reach the browser):
  *   AI_PROVIDER = openai | anthropic | openai-compatible | mock   (empty → auto-detect from keys)
  *   AI_MODEL    = model id (empty → DEFAULT_MODELS[provider])
+ *   AI_LIGHT_MODEL = Anthropic only: faster model for the light sections (empty → Haiku, "off" → none)
  *   OPENAI_API_KEY, ANTHROPIC_API_KEY
  *   OPENAI_COMPATIBLE_BASE_URL, OPENAI_COMPATIBLE_API_KEY (key optional for local servers)
  *
@@ -23,13 +24,25 @@ import { createMockLanguageModel, mockOptionsFromEnv, type MockGenerationContext
  * The mock provider is never auto-selected; it must be requested explicitly (tests / e2e / demo).
  */
 
+/** Default light model for Anthropic (override with AI_LIGHT_MODEL; "off" disables it). */
+export const DEFAULT_ANTHROPIC_LIGHT_MODEL = "claude-haiku-5-5";
+
+function lightAnthropicModelId(env: Env, mainModelId: string): string | undefined {
+  const configured = read(env, "AI_LIGHT_MODEL");
+  if (configured?.toLowerCase() === "off") return undefined;
+  const id = configured ?? DEFAULT_ANTHROPIC_LIGHT_MODEL;
+  return id === mainModelId ? undefined : id;
+}
+
 export const AI_PROVIDER_IDS = ["openai", "anthropic", "openai-compatible", "mock"] as const;
 export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
 
 /** Default model per provider. Change here to upgrade every generation at once. */
 export const DEFAULT_MODELS: Record<AiProviderId, string> = {
   openai: "gpt-5-mini",
-  anthropic: "claude-sonnet-5-5",
+  // Not 5.5: it rejects forced tool use, so the JSON-tool structured output (needed for the larger section
+  // schemas, which exceed the native grammar limit) is unavailable there.
+  anthropic: "claude-sonnet-5",
   "openai-compatible": "llama-3.3-70b-instruct",
   mock: "mock-run10-v1",
 };
@@ -190,6 +203,11 @@ export interface GenerationProvider {
    * deterministic content from the run's JD/profile/dependencies instead of calling a network API).
    */
   createModel(mockContext?: () => MockGenerationContext): LanguageModel;
+  /**
+   * Optional faster, cheaper model for sections that mostly restructure earlier output (see
+   * LIGHT_MODEL_SECTIONS in the pipeline). Absent when the provider has no light model.
+   */
+  light?: { modelId: string; createModel(mockContext?: () => MockGenerationContext): LanguageModel };
   /** Provider options passed to every generateText call. */
   providerOptions?: Record<string, Record<string, string | number | boolean | null>>;
 }
@@ -223,9 +241,11 @@ export function getProviderForGeneration(overrides: ProviderOverrides = {}): Gen
         apiKey: read(env, "ANTHROPIC_API_KEY"),
         ...aiGatewaySettings("anthropic", env),
       });
+      const lightModelId = lightAnthropicModelId(env, modelId);
       return {
         ...base,
         createModel: () => anthropic(modelId),
+        light: lightModelId ? { modelId: lightModelId, createModel: () => anthropic(lightModelId) } : undefined,
         // Native strict structured output compiles every schema into a grammar and rejects the larger
         // section schemas ("compiled grammar is too large"). The JSON-tool mode has no such limit; the
         // output is still validated with Zod (and repaired once) by generateStructured.

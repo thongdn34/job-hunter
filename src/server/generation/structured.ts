@@ -1,9 +1,10 @@
 import {
-  generateText,
   JSONParseError,
   NoObjectGeneratedError,
   Output,
+  streamText,
   TypeValidationError,
+  wrapLanguageModel,
   type LanguageModel,
   type ModelMessage,
 } from "ai";
@@ -11,6 +12,7 @@ import { z } from "zod";
 import { SYSTEM_PROMPT } from "@/server/ai/prompts/system";
 import { buildRepairPrompt, formatZodIssues } from "@/server/ai/prompts/repair";
 import { GenerationCancelledError, SectionGenerationError, describeError, isAbortError } from "./errors";
+import { repairModelJsonMiddleware } from "./repair-json";
 import { withRetry, type RetryOptions } from "./retry";
 
 /**
@@ -24,8 +26,13 @@ import { withRetry, type RetryOptions } from "./retry";
  * validation). If it throws a ZodError, that also counts as a validation failure and is repaired.
  */
 
-export const MAX_OUTPUT_TOKENS = 16_000;
-export const CALL_TIMEOUT_MS = 300_000;
+/**
+ * Largest single sections (system design, coding) come to ~27k tokens, and the cheatsheet and behavioral
+ * sections sit just under 16k; Claude's real limit is far higher. Question batches are kept small instead.
+ */
+export const MAX_OUTPUT_TOKENS = 40_000;
+/** A 27k-token section takes ~5 minutes to write. */
+export const CALL_TIMEOUT_MS = 600_000;
 
 export interface StructuredCallOptions<S extends z.ZodType, R> {
   model: LanguageModel;
@@ -85,15 +92,24 @@ export async function generateStructured<S extends z.ZodType, R = z.infer<S>>(
   const post = (output: z.infer<S>): R => (options.postProcess ? options.postProcess(output) : (output as R));
   let attemptCounter = 0;
 
+  // Fixes the occasional string-encoded array/object before the SDK validates the output.
+  const model =
+    typeof options.model === "string"
+      ? options.model
+      : wrapLanguageModel({ model: options.model, middleware: repairModelJsonMiddleware(options.schema) });
+
   const call = async (messages: ModelMessage[], repair: boolean): Promise<R> => {
-    const result = await withRetry(
+    const output = await withRetry(
       () =>
         limit(async () => {
           if (options.signal?.aborted) throw new GenerationCancelledError();
           attemptCounter += 1;
           options.onAttempt?.({ attempt: attemptCounter, repair });
-          return generateText({
-            model: options.model,
+          // Streamed so a long section (minutes of output) never sits waiting for response headers:
+          // non-streaming requests of that length hit client/proxy timeouts. Only the final output is used.
+          let streamError: unknown;
+          const result = streamText({
+            model,
             instructions: SYSTEM_PROMPT,
             messages,
             output: Output.object({ schema: options.schema, name: options.name }),
@@ -102,11 +118,21 @@ export async function generateStructured<S extends z.ZodType, R = z.infer<S>>(
             abortSignal: options.signal,
             timeout: CALL_TIMEOUT_MS,
             providerOptions: options.providerOptions,
+            onError: ({ error }) => {
+              streamError = error;
+            },
           });
+          try {
+            return await result.output;
+          } catch (error) {
+            // Provider failures (APICallError: 429, 5xx, …) arrive as a stream error; keep them as the cause so
+            // retry classification and messages see the real error rather than "no output generated".
+            throw streamError ?? error;
+          }
         }),
       { ...options.retry, signal: options.signal },
     );
-    return post(result.output as z.infer<S>);
+    return post(output as z.infer<S>);
   };
 
   const messages: ModelMessage[] = [{ role: "user", content: options.prompt }];

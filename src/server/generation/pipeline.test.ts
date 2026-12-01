@@ -4,7 +4,13 @@ import { SECTION_KEYS, type SectionKey } from "@/domain/package/sections";
 import { getProviderForGeneration } from "@/server/ai/provider";
 import type { MockModelOptions } from "@/server/ai/mock";
 import { GENERATION_COUNTS } from "@/server/ai/schemas";
-import { dependentsOf, expandSectionsWithMissingDependencies, finalJobStatus, runGenerationJob } from "./pipeline";
+import {
+  dependentsOf,
+  expandSectionsWithMissingDependencies,
+  finalJobStatus,
+  LIGHT_MODEL_SECTIONS,
+  runGenerationJob,
+} from "./pipeline";
 import { fakeStore, FAKE_PACKAGE_ID, jobRepositoryFake, resetFakeStore } from "./test-fakes";
 
 vi.mock("@/server/repositories/package-repository", async () => (await import("./test-fakes")).packageRepositoryFake);
@@ -170,6 +176,28 @@ describe("runGenerationJob with the mock provider", () => {
     expect(fakeStore.states.cv.status).toBe("stale");
     expect(fakeStore.states.assessment.status).toBe("stale");
     expect(fakeStore.states.coding.status).toBe("ready"); // does not depend on match
+  });
+
+  it("uses the provider's light model only for the light sections and records which model wrote each", async () => {
+    const base = mockProvider();
+    const provider = { ...base, light: { modelId: "mock-light", createModel: base.createModel } };
+    const job = await jobRepositoryFake.createGenerationJob({
+      packageId: FAKE_PACKAGE_ID,
+      sections: [...SECTION_KEYS],
+      provider: "mock",
+      model: "mock-run10-v1",
+    });
+    const result = await runGenerationJob(job.id, { provider, retry: FAST_RETRY });
+
+    expect(result?.status).toBe("succeeded");
+    for (const key of SECTION_KEYS) {
+      const expected = LIGHT_MODEL_SECTIONS.has(key) ? "mock:mock-light" : "mock:mock-run10-v1";
+      expect(fakeStore.states[key].model, key).toBe(expected);
+    }
+    // Sections that describe the candidate or the company are never delegated to the light model.
+    for (const key of ["jd", "company", "match", "cv", "intro", "email", "bilingual"] as const) {
+      expect(LIGHT_MODEL_SECTIONS.has(key), key).toBe(false);
+    }
   });
 
   it("cancellation stops the remaining sections", async () => {

@@ -305,7 +305,7 @@ sequenceDiagram
   API-->>W: 201 { slug, jobId } → router.push(/packages/slug)
   loop sections in DAG order, ≤ 3 in flight
     PIPE->>PIPE: input hash → skip if unchanged
-    PIPE->>LLM: generateText + Output.object(schema)
+    PIPE->>LLM: streamText + Output.object(schema)
     LLM-->>PIPE: JSON
     PIPE->>PIPE: normalize ids → sanitize → Zod validate (repair once on failure)
     PIPE->>REP: saveSectionContent (+ normalized rows, same transaction)
@@ -324,7 +324,10 @@ openai-compatible | mock`) and `AI_MODEL`. If `AI_PROVIDER` is empty, it auto-de
   or on the offline mock `LanguageModel`. OpenAI gets `strictJsonSchema: false` because the domain schemas
   have optional fields. Anthropic gets `structuredOutputMode: "jsonTool"` because native strict output rejects
   the larger section schemas ("compiled grammar is too large"); Zod validation and the repair step still apply.
-- `DEFAULT_MODELS` holds the model per provider (`gpt-5-mini`, `claude-sonnet-5-5`,
+  Anthropic also gets a light model (`AI_LIGHT_MODEL`, default `claude-haiku-5-5`, `off` disables it) that the
+  pipeline uses for `LIGHT_MODEL_SECTIONS` (cheatsheet, mock, assessment, study plan): the sections at the end of the
+  dependency chain that mostly reorganize earlier output. `SectionState.model` records which model wrote each one.
+- `DEFAULT_MODELS` holds the model per provider (`gpt-5-mini`, `claude-sonnet-5`,
   `llama-3.3-70b-instruct`, `mock-run10-v1`). Changing it upgrades every generation at once.
 - `getAiStatus()` (`/api/ai/status`, `/settings`) reports the provider, the model and whether it is
   configured. It never includes key values.
@@ -390,8 +393,13 @@ Generating one call for 40 to 60 fully bilingual questions would be large and fr
 
 Each model call is one `generateStructured()`:
 
-- `generateText({ instructions: SYSTEM_PROMPT, messages, output: Output.object({ schema, name }),
-maxRetries: 0, maxOutputTokens: 16_000, timeout: 300_000, abortSignal, providerOptions })`.
+- `streamText({ instructions: SYSTEM_PROMPT, messages, output: Output.object({ schema, name }),
+maxRetries: 0, maxOutputTokens: 40_000, timeout: 600_000, abortSignal, providerOptions })`.
+- The call is **streamed**: the largest sections need ~5 minutes of output, and a non-streaming request that long
+  sits without response headers until client or proxy timeouts fire. Only the final validated output is used.
+  `repair-json.ts` (a model middleware) fixes structural slips Claude makes with large JSON-tool outputs: a value
+  returned as a JSON string, an array wrapped in `{"items": [...]}`, characters after the closing brace. It acts only
+  on the paths the schema rejected and only when the result then validates; the content is never changed.
 - The schema is the domain schema extended with the counts from the brief (`server/ai/schemas.ts`,
   `GENERATION_COUNTS`), so the provider receives them as JSON Schema `minItems`/`maxItems`.
 - `postProcess` normalizes ids, drops references to unknown ids, sanitizes, and then parses with the
@@ -427,7 +435,7 @@ regeneration again.
 There are two cooperating mechanisms:
 
 1. **In-memory registry** (`registry.ts`) from job id to `AbortController`. `cancelJob` calls `abortJob`,
-   which aborts in-flight `generateText` calls and backoff sleeps immediately. This only works when the job
+   which aborts in-flight model calls and backoff sleeps immediately. This only works when the job
    runs in the same process (Node.js); on Cloudflare the job runs in a Workflow isolate.
 2. **Persisted flag** `GenerationJob.cancelRequested`, which `checkCancelled()` polls between steps (before
    scheduling, after each section, between topic batches). It covers a cancel that arrives through another
