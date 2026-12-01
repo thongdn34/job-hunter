@@ -223,7 +223,14 @@ export function getProviderForGeneration(overrides: ProviderOverrides = {}): Gen
         apiKey: read(env, "ANTHROPIC_API_KEY"),
         ...aiGatewaySettings("anthropic", env),
       });
-      return { ...base, createModel: () => anthropic(modelId) };
+      return {
+        ...base,
+        createModel: () => anthropic(modelId),
+        // Native strict structured output compiles every schema into a grammar and rejects the larger
+        // section schemas ("compiled grammar is too large"). The JSON-tool mode has no such limit; the
+        // output is still validated with Zod (and repaired once) by generateStructured.
+        providerOptions: { anthropic: { structuredOutputMode: "jsonTool" } },
+      };
     }
     case "openai-compatible": {
       const compatible = createOpenAICompatible({

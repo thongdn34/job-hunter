@@ -322,7 +322,8 @@ openai-compatible | mock`) and `AI_MODEL`. If `AI_PROVIDER` is empty, it auto-de
 - `getProviderForGeneration()` returns a `GenerationProvider` with `createModel()` built on
   `@ai-sdk/openai`, `@ai-sdk/anthropic` or `@ai-sdk/openai-compatible` (with `supportsStructuredOutputs`),
   or on the offline mock `LanguageModel`. OpenAI gets `strictJsonSchema: false` because the domain schemas
-  have optional fields.
+  have optional fields. Anthropic gets `structuredOutputMode: "jsonTool"` because native strict output rejects
+  the larger section schemas ("compiled grammar is too large"); Zod validation and the repair step still apply.
 - `DEFAULT_MODELS` holds the model per provider (`gpt-5-mini`, `claude-sonnet-5-5`,
   `llama-3.3-70b-instruct`, `mock-run10-v1`). Changing it upgrades every generation at once.
 - `getAiStatus()` (`/api/ai/status`, `/settings`) reports the provider, the model and whether it is
@@ -348,7 +349,7 @@ flowchart LR
 ```
 
 `JobRun.run()` loops over the requested sections in canonical order. A section starts when every requested
-dependency has finished as `ready` or `skipped`, with at most `DEFAULT_CONCURRENCY = 3` sections in flight.
+dependency has finished as `ready` or `skipped`, with at most `DEFAULT_CONCURRENCY = 5` sections in flight.
 A shared async limiter (`registry.ts#createLimiter`) also caps **model calls** at 3, which matters for the
 bilingual section because it fans out into one call per topic.
 
@@ -376,7 +377,7 @@ Generating one call for 40 to 60 fully bilingual questions would be large and fr
    a `questionCount` of 3 to 12, focus areas and the JD requirements it covers. `normalizeTopicPlan` makes
    ids and codes unique and rescales the counts so the total lands within 40 to 60 (higher-priority topics
    gain questions first and lose them last).
-2. **One batch per topic** (`questionBatchSchema(count)`), run in parallel through the limiter. The batches
+2. **One batch per topic, split into parts of at most `MAX_QUESTIONS_PER_CALL` (5) questions** (`questionBatchSchema(count)`; a 12-question call overran the output limit and returned truncated JSON), run in parallel through the limiter. Parts of one topic split its focus areas so they do not overlap. The batches
    share an `AbortController`, so one failed batch stops its siblings.
 3. **Merge** (`mergeQuestionBatches`): questions are numbered 1..N in plan order and get ids
    `<prefix>-q01…`, follow-up ids `<qid>-f1…`, and topic `range`s such as `"1–7"`. The result is validated as

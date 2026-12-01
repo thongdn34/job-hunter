@@ -56,9 +56,10 @@ describe("provider models", () => {
     const openai = getProviderForGeneration({ env: { OPENAI_API_KEY: "k" } });
     expect(openai?.createModel()).toMatchObject({ modelId: DEFAULT_MODELS.openai });
     expect(openai?.providerOptions).toEqual({ openai: { strictJsonSchema: false } });
-    expect(getProviderForGeneration({ env: { ANTHROPIC_API_KEY: "k" } })?.createModel()).toMatchObject({
-      modelId: DEFAULT_MODELS.anthropic,
-    });
+    const anthropic = getProviderForGeneration({ env: { ANTHROPIC_API_KEY: "k" } });
+    expect(anthropic?.createModel()).toMatchObject({ modelId: DEFAULT_MODELS.anthropic });
+    // Strict native structured output rejects the larger section schemas ("compiled grammar is too large").
+    expect(anthropic?.providerOptions).toEqual({ anthropic: { structuredOutputMode: "jsonTool" } });
     expect(
       getProviderForGeneration({
         env: { OPENAI_COMPATIBLE_BASE_URL: "http://localhost:1/v1", AI_MODEL: "llama" },

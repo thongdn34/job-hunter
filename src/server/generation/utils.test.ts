@@ -7,6 +7,7 @@ import { describeError, isRetryableError, retryAfterMs } from "./errors";
 import { computeSectionInputHash, stableStringify } from "./hash";
 import { itemIdPrefix, mergeQuestionBatches, normalizeSectionContent, normalizeTopicPlan } from "./normalize";
 import { createLimiter } from "./registry";
+import { focusAreasForPart, MAX_QUESTIONS_PER_CALL, splitQuestionCount } from "./section-generators";
 import { backoffDelay, withRetry } from "./retry";
 import { sanitizeGeneratedContent, sanitizeGeneratedText } from "./sanitize";
 
@@ -273,5 +274,26 @@ describe("sanitization", () => {
     expect(content.diagram.code).toBe("flowchart LR\n  A-->B");
     expect(content.example.code).toBe('<a href="javascript:void(0)">x</a>');
     expect(content.text).toBe("Use  safely");
+  });
+});
+
+describe("question batch splitting", () => {
+  it("keeps small topics in one call and splits large ones into near-equal parts", () => {
+    expect(splitQuestionCount(3)).toEqual([3]);
+    expect(splitQuestionCount(MAX_QUESTIONS_PER_CALL)).toEqual([MAX_QUESTIONS_PER_CALL]);
+    expect(splitQuestionCount(6)).toEqual([3, 3]);
+    expect(splitQuestionCount(11)).toEqual([4, 4, 3]);
+    for (let n = GENERATION_COUNTS.questionsPerTopic.min; n <= GENERATION_COUNTS.questionsPerTopic.max; n += 1) {
+      const parts = splitQuestionCount(n);
+      expect(parts.reduce((a, b) => a + b, 0)).toBe(n);
+      expect(Math.max(...parts)).toBeLessThanOrEqual(MAX_QUESTIONS_PER_CALL);
+    }
+  });
+
+  it("deals focus areas out so parts do not overlap, falling back to all when there are too few", () => {
+    const areas = ["a", "b", "c", "d", "e"];
+    expect(focusAreasForPart(areas, 0, 2)).toEqual(["a", "c", "e"]);
+    expect(focusAreasForPart(areas, 1, 2)).toEqual(["b", "d"]);
+    expect(focusAreasForPart(["a"], 1, 2)).toEqual(["a"]);
   });
 });

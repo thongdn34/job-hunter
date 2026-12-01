@@ -45,7 +45,7 @@ import { finalizeUnfinishedProgress, releaseUnfinishedSections, type UnfinishedO
  * sections whose input hash is unchanged are skipped.
  */
 
-export const DEFAULT_CONCURRENCY = 3;
+export const DEFAULT_CONCURRENCY = 5;
 
 export interface RunGenerationOptions {
   /** Regenerate even when the input hash is unchanged. */

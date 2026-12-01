@@ -53,7 +53,7 @@ Section 7 uses three prompt builders:
 
 - `buildTopicPlanPrompt` asks for 4–10 topics with a `questionCount` each (total 40–60), `id`, `code`,
   focus areas and the JD requirements they cover. It sees the JD and match dependencies.
-- `buildQuestionBatchPrompt` produces one batch per topic, given the exact count, the starting number,
+- `buildQuestionBatchPrompt` produces one batch per topic (or per part of a large topic, with its slice of the focus areas), given the exact count, the starting number,
   the plan overview (to avoid duplicate questions across topics), and the bilingual expectations followed
   by `QUESTION_BATCH_TEMPLATE.expectations`.
 - `buildSingleQuestionPrompt` regenerates one question. It receives the current question (neutralized,

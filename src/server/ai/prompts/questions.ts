@@ -50,7 +50,7 @@ function planOverview(plan: TopicPlan): string {
 }
 
 export const QUESTION_BATCH_TEMPLATE = {
-  version: "1",
+  version: "2",
   expectations: [
     "Generate exactly the requested number of questions for THIS topic only; other topics are generated separately (see the plan overview) — do not overlap with them.",
     "Order questions from most to least important for the JD. Mix difficulties (medium/hard/expert for a senior role).",
@@ -69,13 +69,18 @@ export interface QuestionBatchInput {
   topic: TopicPlanEntry;
   count: number;
   startNumber: number;
+  /** Set when a large topic is split into several parallel calls; `topic.focusAreas` is then this part's slice. */
+  part?: { index: number; total: number };
 }
 
 export function buildQuestionBatchPrompt(ctx: PromptContext, input: QuestionBatchInput): string {
-  const { topic, count, startNumber, plan } = input;
+  const { topic, count, startNumber, plan, part } = input;
   return [
     sectionHeader("bilingual", ctx),
     `Batch for topic "${topic.title.en}" (${topic.code}, priority ${topic.priority}): generate ${count} questions (they will be numbered from ${startNumber}).`,
+    part && part.total > 1
+      ? `This is part ${part.index} of ${part.total} for this topic. The other parts are generated in parallel, so cover only the focus areas listed below and do not repeat questions the other parts would ask.`
+      : "",
     `Focus areas: ${topic.focusAreas.join("; ")}`,
     `JD requirements served: ${topic.jdRequirements.join("; ")}`,
     "Topic plan overview (for de-duplication):",

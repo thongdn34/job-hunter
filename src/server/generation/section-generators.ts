@@ -74,6 +74,26 @@ async function generateSingleSection<K extends Exclude<SectionKey, "bilingual">>
 }
 
 /**
+ * Largest number of questions requested in one model call. A question carries bilingual answer fields,
+ * an explanation, an example and follow-ups (~1.5–2k tokens), so a 12-question batch overran the output
+ * limit and came back as truncated JSON. Bigger topics are split into near-equal parallel parts.
+ */
+export const MAX_QUESTIONS_PER_CALL = 5;
+
+export function splitQuestionCount(total: number): number[] {
+  const parts = Math.max(1, Math.ceil(total / MAX_QUESTIONS_PER_CALL));
+  const base = Math.floor(total / parts);
+  const extra = total % parts;
+  return Array.from({ length: parts }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/** Deals a topic's focus areas out round-robin so the parts of one topic do not overlap. */
+export function focusAreasForPart(focusAreas: string[], index: number, total: number): string[] {
+  const slice = focusAreas.filter((_, i) => i % total === index);
+  return slice.length > 0 ? slice : focusAreas;
+}
+
+/**
  * Question bank: topic plan → one batch per topic (bounded concurrency via ctx.limit) →
  * merge + renumber with stable ids <prefix>-q01… → validate as QuestionBank.
  */
@@ -101,21 +121,33 @@ async function generateQuestionBank(ctx: SectionGeneratorContext): Promise<Quest
   ctx.signal.addEventListener("abort", abortBatches, { once: true });
 
   let startNumber = 1;
-  const specs = plan.topics.map((topic) => {
-    const spec = { topic, count: topic.questionCount, startNumber };
-    startNumber += topic.questionCount;
-    return spec;
+  const specs = plan.topics.flatMap((topic) => {
+    const counts = splitQuestionCount(topic.questionCount);
+    return counts.map((count, i) => {
+      const spec = {
+        topic:
+          counts.length > 1 ? { ...topic, focusAreas: focusAreasForPart(topic.focusAreas, i, counts.length) } : topic,
+        count,
+        startNumber,
+        part: { index: i + 1, total: counts.length },
+      };
+      startNumber += count;
+      return spec;
+    });
   });
 
   try {
-    const batches = await Promise.all(
+    const parts = await Promise.all(
       specs.map(async (spec) => {
         await ctx.checkCancelled();
         const output = await generateStructured({
           model: ctx.model,
           schema: questionBatchSchema(spec.count),
           prompt: buildQuestionBatchPrompt(ctx.prompt, { plan, ...spec }),
-          label: `${label("bilingual")} — ${spec.topic.title.en}`,
+          label:
+            spec.part.total > 1
+              ? `${label("bilingual")} — ${spec.topic.title.en} (part ${spec.part.index}/${spec.part.total})`
+              : `${label("bilingual")} — ${spec.topic.title.en}`,
           name: "run10_question_batch",
           postProcess: (o) => sanitizeGeneratedContent(o),
           signal: batchController.signal,
@@ -130,6 +162,13 @@ async function generateQuestionBank(ctx: SectionGeneratorContext): Promise<Quest
         return { topicId: spec.topic.id, questions: output.questions.slice(0, spec.count) };
       }),
     );
+    // Parts of one topic are adjacent and in order, so concatenating keeps the planned numbering.
+    const batches: Array<{ topicId: string; questions: (typeof parts)[number]["questions"] }> = [];
+    for (const part of parts) {
+      const last = batches[batches.length - 1];
+      if (last && last.topicId === part.topicId) last.questions.push(...part.questions);
+      else batches.push({ topicId: part.topicId, questions: [...part.questions] });
+    }
     const bank = mergeQuestionBatches(plan, batches, ctx.prefix);
     const parsed = QuestionBankSchema.safeParse(bank);
     if (!parsed.success) {
